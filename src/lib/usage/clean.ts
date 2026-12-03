@@ -1,3 +1,16 @@
+export const KNOWN_SERVICES = [
+  'auth-api',
+  'payments-api',
+  'search',
+  'notifications',
+  'reports',
+  'media-resize',
+  'web-gateway',
+  'ledger',
+] as const
+
+const knownServices = new Set<string>(KNOWN_SERVICES)
+
 export type RawUsageRow = {
   date: string
   service: string
@@ -34,6 +47,73 @@ export type CleanUsageResult = {
   issues: UsageIssue[]
 }
 
-export function cleanUsage(_raw: readonly RawUsageRow[]): CleanUsageResult {
-  return { rows: [], issues: [] }
+export function cleanUsage(raw: readonly RawUsageRow[]): CleanUsageResult {
+  const rows: UsageRow[] = []
+  const issues = new Map<UsageIssue['id'], UsageIssue>()
+  const seenRecords = new Set<string>()
+  const observedDays = new Set<string>()
+
+  function recordIssue(
+    kind: UsageIssueKind,
+    date: string,
+    serviceLabel: string,
+    action: string,
+    detail: string,
+  ) {
+    const id = `${kind}:${date}:${serviceLabel}` as const
+    issues.set(id, { id, kind, date, serviceLabel, action, detail })
+  }
+
+  for (const { date, service, region, requests, errors, p95_ms, cost_usd } of raw) {
+    const recordKey = JSON.stringify([date, service, region, requests, errors, p95_ms, cost_usd])
+    if (seenRecords.has(recordKey)) {
+      recordIssue('duplicate', date, service, 'Dropped', 'Dropped an extra copy of an exact duplicate.')
+      continue
+    }
+    seenRecords.add(recordKey)
+
+    if (!knownServices.has(service)) {
+      const detail = service === 'Payments-API' && date === '2026-10-19'
+        ? 'unknown service label, likely the missing web-gateway Oct 19 row, not reassigned'
+        : 'unknown service label, not reassigned'
+      recordIssue('unknown-service', date, service, 'Quarantined', detail)
+      continue
+    }
+
+    if (p95_ms === null) {
+      recordIssue('null-p95', date, service, 'Kept row', 'Excluded the null p95 from latency calculations.')
+    }
+    if (cost_usd < 0) {
+      recordIssue('negative-cost', date, service, 'Excluded from spend', `Original amount: ${cost_usd} USD, needs billing check.`)
+    }
+
+    rows.push({
+      date,
+      service,
+      region,
+      requests,
+      errors,
+      p95Ms: p95_ms,
+      costCents: cost_usd < 0 ? null : Math.round(cost_usd * 100),
+    })
+    observedDays.add(`${date}:${service}`)
+  }
+
+  const dates = raw.map(({ date }) => date).sort()
+  const firstDate = dates[0]
+  const lastDate = dates.at(-1)
+  if (firstDate && lastDate) {
+    const lastDay = new Date(lastDate)
+    for (const day = new Date(firstDate); day <= lastDay; day.setUTCDate(day.getUTCDate() + 1)) {
+      const date = day.toISOString().slice(0, 10)
+      for (const service of KNOWN_SERVICES) {
+        if (!observedDays.has(`${date}:${service}`)) {
+          recordIssue('missing-day', date, service, 'Left a gap', 'No usage row was created for the missing service-day.')
+        }
+      }
+    }
+  }
+
+  rows.sort((a, b) => a.date.localeCompare(b.date) || a.service.localeCompare(b.service))
+  return { rows, issues: [...issues.values()] }
 }

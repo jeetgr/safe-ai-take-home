@@ -1,14 +1,9 @@
-import { readFile } from 'node:fs/promises'
+import rawUsage from '../../../service-usage.json'
 import { cleanUsage } from './clean.ts'
-import type { CleanUsageResult, RawUsageRow } from './clean.ts'
+import type { CleanUsageResult } from './clean.ts'
 
-let snapshot: Promise<CleanUsageResult> | undefined
+const snapshot = cleanUsage(rawUsage)
 
-export function readUsage(): Promise<CleanUsageResult> {
-  snapshot ??= readFile('service-usage.json', 'utf8').then((source) => {
-    const rows: RawUsageRow[] = JSON.parse(source)
-    return cleanUsage(rows)
-  })
-
+export function readUsage(): CleanUsageResult {
   return snapshot
 }
