@@ -43,6 +43,12 @@ export function readUsageDashboard(query: unknown) {
     && (!filters.service || service === filters.service),
   )
   const { overall, byService } = summarizeUsage(selectedRows)
+  let highestErrorRateService: { service: string; errorRate: number } | null = null
+  for (const { service, errorRate } of byService) {
+    if (errorRate !== null && (!highestErrorRateService || errorRate > highestErrorRateService.errorRate)) {
+      highestErrorRateService = { service, errorRate }
+    }
+  }
 
   return {
     ok: true as const,
@@ -53,7 +59,10 @@ export function readUsageDashboard(query: unknown) {
         windows: attention.windows,
         services: attention.services.filter(({ service }) => !filters.service || service === filters.service),
       },
-      summary: { overall: withFormattedMoney(overall), byService: byService.map(withFormattedMoney) },
+      summary: {
+        overall: { ...withFormattedMoney(overall), highestErrorRateService },
+        byService: byService.map(withFormattedMoney),
+      },
       issues,
     },
   }

@@ -14,6 +14,7 @@ import type { UsageSearch } from '#/lib/usage/search'
 type DashboardData = Extract<ReturnType<typeof readUsageDashboard>, { ok: true }>['data']
 
 const number = new Intl.NumberFormat('en-US')
+const shortDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 const percent = new Intl.NumberFormat('en-US', {
   style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2,
 })
@@ -158,9 +159,21 @@ function RangeSummary({ summary, filters }: {
   filters: DashboardData['filters']
 }) {
   const { overall, byService } = summary
+  const peak = overall.worstP95Source
+  const highestErrorRate = overall.highestErrorRateService
   const cards = [
-    { title: 'Error rate', value: formatRate(overall.errorRate) },
-    { title: 'Worst daily p95', value: formatP95(overall.worstP95) },
+    {
+      title: 'Error rate',
+      value: formatRate(overall.errorRate),
+      detail: highestErrorRate
+        ? `Highest service rate · ${highestErrorRate.service} (${formatRate(highestErrorRate.errorRate)})`
+        : null,
+    },
+    {
+      title: 'Worst daily p95',
+      value: formatP95(overall.worstP95),
+      detail: peak ? `${peak.service} · ${shortDate.format(new Date(peak.date))}` : null,
+    },
     { title: 'Spend', value: overall.spendFormatted ?? '—' },
   ]
 
@@ -178,10 +191,13 @@ function RangeSummary({ summary, filters }: {
       ) : (
         <>
           <div className="grid gap-3 sm:grid-cols-3">
-            {cards.map(({ title, value }) => (
+            {cards.map(({ title, value, detail }) => (
               <Card key={title} className="gap-2 border-slate-200 py-4 shadow-sm">
                 <CardHeader><CardTitle className="text-sm font-medium text-slate-600">{title}</CardTitle></CardHeader>
-                <CardContent className="text-3xl font-semibold tracking-tight tabular-nums text-slate-950">{value}</CardContent>
+                <CardContent>
+                  <p className="text-3xl font-semibold tracking-tight tabular-nums text-slate-950">{value}</p>
+                  {detail && <p className="mt-1 text-sm text-slate-600">{detail}</p>}
+                </CardContent>
               </Card>
             ))}
           </div>
@@ -219,6 +235,15 @@ function RangeSummary({ summary, filters }: {
   )
 }
 
+const issueLabels = {
+  duplicate: 'Duplicate',
+  'unknown-service': 'Unknown label',
+  'missing-day': 'Missing day',
+  'null-p95': 'Missing p95',
+  'negative-cost': 'Negative cost',
+  conflict: 'Conflict',
+} satisfies Record<DashboardData['issues'][number]['kind'], string>
+
 function Issues({ issues }: { issues: DashboardData['issues'] }) {
   return (
     <section aria-labelledby="issues-heading">
@@ -229,11 +254,12 @@ function Issues({ issues }: { issues: DashboardData['issues'] }) {
         <CardContent>
           {issues.length === 0 ? <p className="text-sm text-slate-600">No data issues found.</p> : (
             <ul className="divide-y divide-slate-200">
-              {issues.map(({ id, date, serviceLabel, action, detail }) => (
-                <li key={id} className="grid gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[6.5rem_9rem_1fr] sm:gap-4">
+              {issues.map(({ id, kind, date, serviceLabel, detail }) => (
+                <li key={id} className="grid gap-2 py-3 first:pt-0 last:pb-0 md:grid-cols-[7rem_6rem_8rem_1fr] md:items-baseline md:gap-3">
+                  <Badge variant="secondary">{issueLabels[kind]}</Badge>
                   <time dateTime={date} className="text-sm tabular-nums text-slate-600">{date}</time>
                   <span className="text-sm font-medium">{serviceLabel}</span>
-                  <p className="text-sm text-slate-700"><strong>{action}.</strong> {detail}</p>
+                  <p className="text-sm text-slate-700">{detail}</p>
                 </li>
               ))}
             </ul>

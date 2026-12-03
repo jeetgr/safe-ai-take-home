@@ -47,12 +47,7 @@ describe('cleanUsage', () => {
     expect(issues.find(({ kind }) => kind === 'unknown-service')).toMatchObject({
       id: 'unknown-service:2026-11-03:Search',
       action: 'Quarantined',
-      detail: [
-        'unknown service label',
-        'case variant of search (already has a row that day)',
-        'possible match: ledger (no row that day)',
-        'not merged or reassigned',
-      ].join('. '),
+      detail: "Excluded 'Search' (a case variant of search, which already has a row that day) from all totals without merging or reassigning it, with ledger (no row that day) listed as a possible match.",
     })
   })
 
@@ -111,7 +106,7 @@ describe('cleanUsage', () => {
         id: 'negative-cost:2026-10-19:search',
         kind: 'negative-cost',
         action: 'Excluded from spend',
-        detail: 'Original amount: -12.34 USD, needs billing check.',
+        detail: 'Excluded the -12.34 USD charge from spend and marked it "needs billing check".',
       },
     ])
   })

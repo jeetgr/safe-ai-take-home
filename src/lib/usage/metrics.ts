@@ -6,14 +6,16 @@ export function summarizeRows(rows: readonly UsageRow[]) {
   let requests = 0
   let errors = 0
   let worstP95: number | null = null
+  let worstP95Source: Pick<UsageRow, 'service' | 'date'> | null = null
   let spendCents: number | null = null
   let requestsWithCost = 0
 
   for (const row of rows) {
     requests += row.requests
     errors += row.errors
-    if (row.p95Ms !== null) {
-      worstP95 = Math.max(worstP95 ?? row.p95Ms, row.p95Ms)
+    if (row.p95Ms !== null && (worstP95 === null || row.p95Ms > worstP95)) {
+      worstP95 = row.p95Ms
+      worstP95Source = { service: row.service, date: row.date }
     }
     if (row.costCents !== null) {
       spendCents = (spendCents ?? 0) + row.costCents
@@ -27,6 +29,7 @@ export function summarizeRows(rows: readonly UsageRow[]) {
     daysWithData: new Set(rows.map(({ date }) => date)).size,
     errorRate: requests > 0 ? (100 * errors) / requests : null,
     worstP95,
+    worstP95Source,
     spendCents,
     costPer1kCents: spendCents !== null && requestsWithCost > 0
       ? (1_000 * spendCents) / requestsWithCost

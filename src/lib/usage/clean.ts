@@ -70,7 +70,7 @@ export function cleanUsage(raw: readonly RawUsageRow[]): CleanUsageResult {
     const { date, service, region, requests, errors, p95_ms, cost_usd } = row
     const recordKey = JSON.stringify([date, service, region, requests, errors, p95_ms, cost_usd])
     if (seenRecords.has(recordKey)) {
-      recordIssue('duplicate', date, service, 'Dropped', 'Dropped an extra copy of an exact duplicate.')
+      recordIssue('duplicate', date, service, 'Dropped', 'Kept one copy of the identical records so usage counts only once.')
       continue
     }
     seenRecords.add(recordKey)
@@ -82,15 +82,15 @@ export function cleanUsage(raw: readonly RawUsageRow[]): CleanUsageResult {
 
     const serviceDay = `${date}:${service}`
     if (observedDays.has(serviceDay)) {
-      recordIssue('conflict', date, service, 'Kept first row', 'Dropped a later non-identical row for the same service-day.')
+      recordIssue('conflict', date, service, 'Kept first row', 'Kept the first record and excluded the later conflicting record for the same service and day.')
       continue
     }
 
     if (p95_ms === null) {
-      recordIssue('null-p95', date, service, 'Kept row', 'Excluded the null p95 from latency calculations.')
+      recordIssue('null-p95', date, service, 'Kept row', 'Kept requests, errors, and spend while excluding the missing reading from latency calculations.')
     }
     if (cost_usd < 0) {
-      recordIssue('negative-cost', date, service, 'Excluded from spend', `Original amount: ${cost_usd} USD, needs billing check.`)
+      recordIssue('negative-cost', date, service, 'Excluded from spend', `Excluded the ${cost_usd} USD charge from spend and marked it "needs billing check".`)
     }
 
     rows.push({
@@ -106,21 +106,21 @@ export function cleanUsage(raw: readonly RawUsageRow[]): CleanUsageResult {
   }
 
   for (const { date, service } of unknownRows) {
-    const detail = ['unknown service label']
     const lowercase = service.toLowerCase()
+    let variant = ''
     if (knownServices.has(lowercase)) {
       const hasRow = observedDays.has(`${date}:${lowercase}`)
-      detail.push(
-        `case variant of ${lowercase} (${hasRow ? 'already has a row that day' : 'no row that day'})`,
-      )
+      variant = ` (a case variant of ${lowercase}, which ${hasRow ? 'already has' : 'does not have'} a row that day)`
     }
-    for (const candidate of KNOWN_SERVICES) {
-      if (!observedDays.has(`${date}:${candidate}`)) {
-        detail.push(`possible match: ${candidate} (no row that day)`)
-      }
-    }
-    detail.push('not merged or reassigned')
-    recordIssue('unknown-service', date, service, 'Quarantined', detail.join('. '))
+    const candidates = KNOWN_SERVICES
+      .filter((candidate) => !observedDays.has(`${date}:${candidate}`))
+      .map((candidate) => `${candidate} (no row that day)`)
+    const matchNote = candidates.length
+      ? `, with ${candidates.join(', ')} listed as ${candidates.length === 1 ? 'a possible match' : 'possible matches'}`
+      : ''
+    recordIssue('unknown-service', date, service, 'Quarantined',
+      `Excluded '${service}'${variant} from all totals without merging or reassigning it${matchNote}.`,
+    )
   }
 
   const dates = raw.map(({ date }) => date).sort()
@@ -132,7 +132,7 @@ export function cleanUsage(raw: readonly RawUsageRow[]): CleanUsageResult {
       const date = day.toISOString().slice(0, 10)
       for (const service of KNOWN_SERVICES) {
         if (!observedDays.has(`${date}:${service}`)) {
-          recordIssue('missing-day', date, service, 'Left a gap', 'No usage row was created for the missing service-day.')
+          recordIssue('missing-day', date, service, 'Left a gap', 'Left the missing service-day as a gap so it does not count as zero usage.')
         }
       }
     }

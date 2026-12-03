@@ -34,7 +34,11 @@ describe('summarizeUsage', () => {
     ])
 
     expect(summary.overall).toMatchObject({
-      errorRate: 2, worstP95: 250, spendCents: 700, costPer1kCents: 350,
+      errorRate: 2,
+      worstP95: 250,
+      worstP95Source: { service: 'search', date: '2026-10-02' },
+      spendCents: 700,
+      costPer1kCents: 350,
     })
     expect(summary.byService).toMatchObject([
       { service: 'reports', errorRate: 2, worstP95: null, spendCents: 200, costPer1kCents: 200 },
