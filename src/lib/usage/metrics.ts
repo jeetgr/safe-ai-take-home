@@ -24,6 +24,7 @@ export function summarizeRows(rows: readonly UsageRow[]) {
   return {
     requests,
     errors,
+    daysWithData: new Set(rows.map(({ date }) => date)).size,
     errorRate: requests > 0 ? (100 * errors) / requests : null,
     worstP95,
     spendCents,
@@ -71,6 +72,12 @@ function countDays(rows: readonly UsageRow[], usable: (row: UsageRow) => boolean
   return new Set(rows.filter(usable).map(({ date }) => date)).size
 }
 
+function atLeast(value: number, threshold: number) {
+  // Allow for floating-point noise at an otherwise inclusive boundary.
+  return value >= threshold
+    || threshold - value <= Number.EPSILON * Math.max(1, Math.abs(threshold))
+}
+
 function compareService(service: string, recentRows: UsageRow[], previousRows: UsageRow[]) {
   const recent = summarizeRows(recentRows)
   const previous = summarizeRows(previousRows)
@@ -79,20 +86,15 @@ function compareService(service: string, recentRows: UsageRow[], previousRows: U
     previous.errorRate,
     countDays(recentRows, ({ requests }) => requests > 0),
     countDays(previousRows, ({ requests }) => requests > 0),
-    () => {
-      // Cross-multiply the counts so an exact threshold is not lost to rate rounding.
-      const recentErrors = recent.errors * previous.requests
-      const previousErrors = previous.errors * recent.requests
-      return 200 * (recentErrors - previousErrors) >= recent.requests * previous.requests
-        && 2 * recentErrors >= 3 * previousErrors
-    },
+    (recentRate, previousRate) =>
+      atLeast(recentRate - previousRate, 0.5) && atLeast(recentRate, 1.5 * previousRate),
   )
   const worstP95 = compareSignal(
     recent.worstP95,
     previous.worstP95,
     countDays(recentRows, ({ p95Ms }) => p95Ms !== null),
     countDays(previousRows, ({ p95Ms }) => p95Ms !== null),
-    (current, baseline) => current - baseline >= 100 && 2 * current >= 3 * baseline,
+    (current, baseline) => current - baseline >= 100 && current >= 1.5 * baseline,
   )
 
   const reasons: Array<'error-rate' | 'worst-p95'> = []
