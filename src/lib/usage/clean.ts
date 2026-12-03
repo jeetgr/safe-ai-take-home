@@ -28,6 +28,7 @@ export type UsageRow = Omit<RawUsageRow, 'p95_ms' | 'cost_usd'> & {
 
 type UsageIssueKind =
   | 'duplicate'
+  | 'conflict'
   | 'unknown-service'
   | 'missing-day'
   | 'null-p95'
@@ -52,6 +53,7 @@ export function cleanUsage(raw: readonly RawUsageRow[]): CleanUsageResult {
   const issues = new Map<UsageIssue['id'], UsageIssue>()
   const seenRecords = new Set<string>()
   const observedDays = new Set<string>()
+  const unknownRows: RawUsageRow[] = []
 
   function recordIssue(
     kind: UsageIssueKind,
@@ -64,7 +66,8 @@ export function cleanUsage(raw: readonly RawUsageRow[]): CleanUsageResult {
     issues.set(id, { id, kind, date, serviceLabel, action, detail })
   }
 
-  for (const { date, service, region, requests, errors, p95_ms, cost_usd } of raw) {
+  for (const row of raw) {
+    const { date, service, region, requests, errors, p95_ms, cost_usd } = row
     const recordKey = JSON.stringify([date, service, region, requests, errors, p95_ms, cost_usd])
     if (seenRecords.has(recordKey)) {
       recordIssue('duplicate', date, service, 'Dropped', 'Dropped an extra copy of an exact duplicate.')
@@ -73,10 +76,13 @@ export function cleanUsage(raw: readonly RawUsageRow[]): CleanUsageResult {
     seenRecords.add(recordKey)
 
     if (!knownServices.has(service)) {
-      const detail = service === 'Payments-API' && date === '2026-10-19'
-        ? 'unknown service label, likely the missing web-gateway Oct 19 row, not reassigned'
-        : 'unknown service label, not reassigned'
-      recordIssue('unknown-service', date, service, 'Quarantined', detail)
+      unknownRows.push(row)
+      continue
+    }
+
+    const serviceDay = `${date}:${service}`
+    if (observedDays.has(serviceDay)) {
+      recordIssue('conflict', date, service, 'Kept first row', 'Dropped a later non-identical row for the same service-day.')
       continue
     }
 
@@ -96,7 +102,25 @@ export function cleanUsage(raw: readonly RawUsageRow[]): CleanUsageResult {
       p95Ms: p95_ms,
       costCents: cost_usd < 0 ? null : Math.round(cost_usd * 100),
     })
-    observedDays.add(`${date}:${service}`)
+    observedDays.add(serviceDay)
+  }
+
+  for (const { date, service } of unknownRows) {
+    const detail = ['unknown service label']
+    const lowercase = service.toLowerCase()
+    if (knownServices.has(lowercase)) {
+      const hasRow = observedDays.has(`${date}:${lowercase}`)
+      detail.push(
+        `case variant of ${lowercase} (${hasRow ? 'already has a row that day' : 'no row that day'})`,
+      )
+    }
+    for (const candidate of KNOWN_SERVICES) {
+      if (!observedDays.has(`${date}:${candidate}`)) {
+        detail.push(`possible match: ${candidate} (no row that day)`)
+      }
+    }
+    detail.push('not merged or reassigned')
+    recordIssue('unknown-service', date, service, 'Quarantined', detail.join('. '))
   }
 
   const dates = raw.map(({ date }) => date).sort()

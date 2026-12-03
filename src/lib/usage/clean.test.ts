@@ -39,21 +39,31 @@ describe('cleanUsage', () => {
   })
 
   it('quarantines the unknown case variant without changing the known service row', () => {
+    const raw = usageDay('2026-11-03').filter(({ service }) => service !== 'ledger')
+    const search = raw.find(({ service }) => service === 'search')!
+    const { rows, issues } = cleanUsage([{ ...search, service: 'Search', requests: 900 }, ...raw])
+
+    expect(rows).toEqual(cleanUsage(raw).rows)
+    expect(issues.find(({ kind }) => kind === 'unknown-service')).toMatchObject({
+      id: 'unknown-service:2026-11-03:Search',
+      action: 'Quarantined',
+      detail: [
+        'unknown service label',
+        'case variant of search (already has a row that day)',
+        'possible match: ledger (no row that day)',
+        'not merged or reassigned',
+      ].join('. '),
+    })
+  })
+
+  it('keeps the first row when another row for the service-day conflicts', () => {
     const raw = usageDay()
-    const payments = raw.find(({ service }) => service === 'payments-api')!
-    const { rows, issues } = cleanUsage([
-      ...raw,
-      { ...payments, service: 'Payments-API', requests: 900 },
-    ])
+    const first = raw[0]
+    const { rows, issues } = cleanUsage([...raw, { ...first, requests: 900 }])
 
     expect(rows).toEqual(cleanUsage(raw).rows)
     expect(issues).toMatchObject([
-      {
-        id: 'unknown-service:2026-10-19:Payments-API',
-        kind: 'unknown-service',
-        action: 'Quarantined',
-        detail: 'unknown service label, likely the missing web-gateway Oct 19 row, not reassigned',
-      },
+      { id: 'conflict:2026-10-19:auth-api', kind: 'conflict', action: 'Kept first row' },
     ])
   })
 
